@@ -111,10 +111,12 @@ jobs:
             base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/ai/v1"
             key=CLOUDFLARE_API_TOKEN; via="Cloudflare Workers AI free allocation"
           fi
+          # The default shell is `bash -e`: capture the exit code with `||` or a
+          # rejected run (exit 1, "No proved design") ends the step before the summary.
+          rc=0
           python tools/byo_run.py --handle "$HANDLE" --author rtl-ai --attempts "$ATTEMPTS" --model-timeout 1200 \
             --label "$MODEL via $via (scheduled organizer seed run)" -- \
-            python tools/oai_chat.py --base-url "$base" --model "$MODEL" --key-env "$key" --timeout 900
-          rc=$?
+            python tools/oai_chat.py --base-url "$base" --model "$MODEL" --key-env "$key" --timeout 900 || rc=$?
           {
             echo "## $MODEL ($PROVIDER)"
             echo '```json'; cat ".arena/byo/$HANDLE/log.json"; echo '```'
