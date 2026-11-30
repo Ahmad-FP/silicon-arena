@@ -3,7 +3,8 @@
 
 Works with local servers (llama.cpp llama-server, ollama /v1, vLLM) and hosted
 OpenAI-compatible APIs. The optional API key is read from the environment
-variable named by --key-env and is only sent to --base-url.
+variable named by --key-env and is only sent to --base-url. --stream reads the
+reply as server-sent events, for hosts that time out long non-streamed replies.
 
   python tools/byo_run.py --handle me-local-1 --label "model via llama.cpp" -- \
       python tools/oai_chat.py --base-url http://127.0.0.1:8080/v1 --model my-model
@@ -21,18 +22,52 @@ import urllib.request
 RETRY_CODES = {408, 429, 500, 502, 503, 504}
 
 
-def post(req, timeout, retries, sleep=time.sleep):
+def error_body(e):
+    """Start of an HTTP error response on one line (Workers AI puts its error code there)."""
+    try:
+        return " ".join(e.read(200).decode("utf-8", "replace").split())
+    except Exception:  # best effort: only used for the log line
+        return ""
+
+
+def read_stream(r):
+    """Join the content deltas of a server-sent event stream ("stream": true)."""
+    parts, finished = [], False
+    for raw in r:
+        line = raw.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue  # blank separators and ": keep-alive" comments
+        data = line[5:].strip()
+        if data == "[DONE]":
+            finished = True
+            break
+        chunk = json.loads(data)
+        if chunk.get("error") or chunk.get("errors"):
+            raise RuntimeError("error event in stream: %s" % data[:200])
+        for c in chunk.get("choices") or []:
+            parts.append((c.get("delta") or {}).get("content") or "")
+            finished = finished or bool(c.get("finish_reason"))
+    if not finished:
+        raise RuntimeError("stream ended before a finish_reason or [DONE]")
+    return {"choices": [{"message": {"content": "".join(parts)}}]}
+
+
+def post(req, timeout, retries, sleep=time.sleep, stream=False):
     """POST with backoff on rate limits and transient server errors (free tiers return 429 often)."""
     for i in range(retries + 1):
+        start = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.load(r)
+                return read_stream(r) if stream else json.load(r)
         except urllib.error.HTTPError as e:
+            body = error_body(e)
+            note = "HTTP %d after %ds%s" % (e.code, time.monotonic() - start, ": " + body if body else "")
             if e.code not in RETRY_CODES or i == retries:
+                print(note, file=sys.stderr)
                 raise
             wait = e.headers.get("Retry-After") if e.headers else None
             delay = min(int(wait), 120) if wait and wait.isdigit() else 15 * 2 ** i
-            print("HTTP %d, retry %d/%d in %ds" % (e.code, i + 1, retries, delay), file=sys.stderr)
+            print("%s; retry %d/%d in %ds" % (note, i + 1, retries, delay), file=sys.stderr)
             sleep(delay)
 
 
@@ -45,6 +80,7 @@ def main(argv=None):
     p.add_argument("--temperature", type=float, default=0.6)
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--retries", type=int, default=4, help="retries on HTTP 408/429/5xx with backoff")
+    p.add_argument("--stream", action="store_true", help="request and read the reply as server-sent events")
     a = p.parse_args(argv)
     headers = {"Content-Type": "application/json"}
     if a.key_env:
@@ -54,9 +90,16 @@ def main(argv=None):
         headers["Authorization"] = "Bearer " + key
     body = {"model": a.model, "messages": [{"role": "user", "content": sys.stdin.read()}],
             "max_tokens": a.max_tokens, "temperature": a.temperature}
+    if a.stream:
+        body["stream"] = True
     req = urllib.request.Request(a.base_url.rstrip("/") + "/chat/completions",
                                  data=json.dumps(body).encode(), headers=headers)
-    reply = post(req, a.timeout, a.retries)
+    try:
+        reply = post(req, a.timeout, a.retries, stream=a.stream)
+    except urllib.error.HTTPError:
+        # post() printed the code, time and error body; byo_run keeps only the
+        # last 300 characters of stderr, which a traceback would fill.
+        return 1
     sys.stdout.write(reply["choices"][0]["message"]["content"] or "")
     return 0
 

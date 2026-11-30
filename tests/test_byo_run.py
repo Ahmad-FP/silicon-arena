@@ -152,6 +152,51 @@ class OaiChat(unittest.TestCase):
                 oai_chat.post(req, 5, 2, lambda s: None)
             self.assertEqual(len(calls), expected_calls)
 
+    def test_stream_joins_content_deltas(self):
+        import io
+        import json
+        import oai_chat
+        seen = {}
+        events = [": OPENROUTER PROCESSING", "",
+                  'data: {"choices":[{"delta":{"role":"assistant","content":""}}]}', "",
+                  'data: {"choices":[{"delta":{"reasoning_content":"think"}}]}', "",
+                  'data: {"choices":[{"delta":{"content":"ANS"}}]}', "",
+                  'data: {"choices":[{"delta":{"content":"WER"},"finish_reason":"stop"}]}', "",
+                  "data: [DONE]", ""]
+
+        def fake_urlopen(req, timeout):
+            seen["body"] = json.loads(req.data)
+            return io.BytesIO("\r\n".join(events).encode())
+
+        with mock.patch.object(oai_chat.urllib.request, "urlopen", fake_urlopen), \
+                mock.patch("sys.stdin", io.StringIO("PROMPT")), mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            oai_chat.main(["--base-url", "http://x/v1", "--model", "m", "--stream"])
+        self.assertEqual(out.getvalue(), "ANSWER")
+        self.assertIs(seen["body"]["stream"], True)
+
+    def test_stream_cut_short_or_error_event_raises(self):
+        import io
+        import oai_chat
+        for events in (['data: {"choices":[{"delta":{"content":"modu"}}]}'],
+                       ['data: {"errors":[{"code":3007,"message":"AiError: Request timeout"}]}']):
+            with self.subTest(events=events), self.assertRaises(RuntimeError):
+                oai_chat.read_stream(io.BytesIO("\n".join(events).encode()))
+
+    def test_final_http_error_prints_body_without_traceback(self):
+        import io
+        import urllib.error
+        import oai_chat
+
+        def fake_urlopen(req, timeout):
+            body = io.BytesIO(b'{"errors": [{"code": 3007,\n "message": "AiError: Request timeout"}]}')
+            raise urllib.error.HTTPError(req.full_url, 408, "Request Timeout", {}, body)
+
+        with mock.patch.object(oai_chat.urllib.request, "urlopen", fake_urlopen), \
+                mock.patch("sys.stdin", io.StringIO("PROMPT")), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            rc = oai_chat.main(["--base-url", "http://x/v1", "--model", "m", "--retries", "0"])
+        self.assertEqual(rc, 1)
+        self.assertRegex(err.getvalue(), r'^HTTP 408 after \d+s: \{"errors": \[\{"code": 3007, "message"[^\n]*\n$')
+
 
 @unittest.skipUnless(shutil.which("yowasp-yosys"), "pinned yowasp-yosys from judge/requirements.txt is required")
 class RealJudge(unittest.TestCase):
