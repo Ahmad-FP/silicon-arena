@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
-RETRY_CODES = {429, 500, 502, 503, 504}
+RETRY_CODES = {408, 429, 500, 502, 503, 504}
 
 
 def post(req, timeout, retries, sleep=time.sleep):
@@ -44,7 +44,7 @@ def main(argv=None):
     p.add_argument("--max-tokens", type=int, default=16384)
     p.add_argument("--temperature", type=float, default=0.6)
     p.add_argument("--timeout", type=int, default=900)
-    p.add_argument("--retries", type=int, default=4, help="retries on HTTP 429/5xx with backoff")
+    p.add_argument("--retries", type=int, default=4, help="retries on HTTP 408/429/5xx with backoff")
     a = p.parse_args(argv)
     headers = {"Content-Type": "application/json"}
     if a.key_env:

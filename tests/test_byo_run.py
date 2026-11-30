@@ -139,7 +139,7 @@ class OaiChat(unittest.TestCase):
     def test_gives_up_and_does_not_retry_auth_errors(self):
         import urllib.error
         import oai_chat
-        for code, expected_calls in ((401, 1), (429, 3)):
+        for code, expected_calls in ((401, 1), (408, 3), (429, 3)):
             calls = []
 
             def fake_urlopen(req, timeout):
