@@ -182,6 +182,37 @@ class OaiChat(unittest.TestCase):
             with self.subTest(events=events), self.assertRaises(RuntimeError):
                 oai_chat.read_stream(io.BytesIO("\n".join(events).encode()))
 
+    def test_stream_cut_reports_what_arrived(self):
+        import io
+        import oai_chat
+        events = ['data: {"choices":[{"delta":{"role":"assistant","reasoning_content":"think"}}]}',
+                  'data: {"choices":[{"delta":{"content":"modu"}}]}']
+        clock = iter([10, 11, 309, 310]).__next__
+        with self.assertRaises(oai_chat.StreamError) as cm:
+            oai_chat.read_stream(io.BytesIO("\n".join(events).encode()), clock=clock)
+        self.assertEqual(str(cm.exception), "stream ended without a finish_reason or [DONE] after 300s; "
+                         "events: 2 (first at 1s, last at 299s); delta chars: content=4 reasoning_content=5")
+
+    def test_stream_cut_or_broken_exits_1_with_one_line(self):
+        import http.client
+        import io
+        import oai_chat
+        event = b'data: {"choices":[{"delta":{"content":"modu"}}]}\n'
+
+        class Broken(io.BytesIO):
+            def __iter__(self):
+                yield event
+                raise http.client.IncompleteRead(b"")
+
+        for body, how in ((io.BytesIO(event), r"ended without a finish_reason or \[DONE\]"),
+                          (Broken(), r"broke \(IncompleteRead: .*\)")):
+            with self.subTest(how=how), mock.patch.object(oai_chat.urllib.request, "urlopen", lambda req, timeout: body), \
+                    mock.patch("sys.stdin", io.StringIO("PROMPT")), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                rc = oai_chat.main(["--base-url", "http://x/v1", "--model", "m", "--stream"])
+            self.assertEqual(rc, 1)
+            self.assertRegex(err.getvalue(),
+                             r"^stream %s after \d+s; events: 1 \(first at \d+s, last at \d+s\); delta chars: content=4\n$" % how)
+
     def test_final_http_error_prints_body_without_traceback(self):
         import io
         import urllib.error

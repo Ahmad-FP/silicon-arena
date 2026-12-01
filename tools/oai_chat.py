@@ -12,6 +12,7 @@ reply as server-sent events, for hosts that time out long non-streamed replies.
       python tools/oai_chat.py --base-url https://openrouter.ai/api/v1 --model <model>:free --key-env OPENROUTER_API_KEY
 """
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -30,25 +31,53 @@ def error_body(e):
         return ""
 
 
-def read_stream(r):
-    """Join the content deltas of a server-sent event stream ("stream": true)."""
-    parts, finished = [], False
-    for raw in r:
-        line = raw.decode("utf-8", "replace").strip()
-        if not line.startswith("data:"):
-            continue  # blank separators and ": keep-alive" comments
-        data = line[5:].strip()
-        if data == "[DONE]":
-            finished = True
-            break
-        chunk = json.loads(data)
-        if chunk.get("error") or chunk.get("errors"):
-            raise RuntimeError("error event in stream: %s" % data[:200])
-        for c in chunk.get("choices") or []:
-            parts.append((c.get("delta") or {}).get("content") or "")
-            finished = finished or bool(c.get("finish_reason"))
+class StreamError(RuntimeError):
+    """The event stream carried an error event, broke, or stopped before the reply finished."""
+
+
+def read_stream(r, start=None, clock=time.monotonic):
+    """Join the content deltas of a server-sent event stream ("stream": true).
+
+    If the stream stops before a finish_reason or [DONE], or the connection
+    breaks, StreamError says what had arrived: seconds since the request, the
+    number of events and when the first and last came, and characters per
+    delta field (content, reasoning_content, ...)."""
+    start = clock() if start is None else start
+    parts, chars, events, first, last, finished = [], {}, 0, 0, 0, False
+
+    def stopped(how):
+        got = "events: %d" % events
+        if events:
+            got += " (first at %ds, last at %ds); delta chars: %s" % (
+                first, last, " ".join("%s=%d" % kv for kv in sorted(chars.items())) or "none")
+        return StreamError("stream %s after %ds; %s" % (how, clock() - start, got))
+
+    try:
+        for raw in r:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue  # blank separators and ": keep-alive" comments
+            data = line[5:].strip()
+            if data == "[DONE]":
+                finished = True
+                break
+            last = clock() - start
+            first = first if events else last
+            events += 1
+            chunk = json.loads(data)
+            if chunk.get("error") or chunk.get("errors"):
+                raise StreamError("error event in stream: %s" % data[:200])
+            for c in chunk.get("choices") or []:
+                delta = c.get("delta") or {}
+                for k, v in delta.items():
+                    if k != "role" and isinstance(v, str):
+                        chars[k] = chars.get(k, 0) + len(v)
+                parts.append(delta.get("content") or "")
+                finished = finished or bool(c.get("finish_reason"))
+    except (OSError, http.client.HTTPException) as e:
+        raise stopped("broke (%s: %s)" % (type(e).__name__, e)) from e
     if not finished:
-        raise RuntimeError("stream ended before a finish_reason or [DONE]")
+        raise stopped("ended without a finish_reason or [DONE]")
     return {"choices": [{"message": {"content": "".join(parts)}}]}
 
 
@@ -58,7 +87,7 @@ def post(req, timeout, retries, sleep=time.sleep, stream=False):
         start = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return read_stream(r) if stream else json.load(r)
+                return read_stream(r, start) if stream else json.load(r)
         except urllib.error.HTTPError as e:
             body = error_body(e)
             note = "HTTP %d after %ds%s" % (e.code, time.monotonic() - start, ": " + body if body else "")
@@ -99,6 +128,9 @@ def main(argv=None):
     except urllib.error.HTTPError:
         # post() printed the code, time and error body; byo_run keeps only the
         # last 300 characters of stderr, which a traceback would fill.
+        return 1
+    except StreamError as e:
+        print(e, file=sys.stderr)  # one line, for the same reason
         return 1
     sys.stdout.write(reply["choices"][0]["message"]["content"] or "")
     return 0
