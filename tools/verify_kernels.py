@@ -3,6 +3,7 @@
 Run only trusted RTL, or in a separately sandboxed runner with no secrets.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -45,7 +46,7 @@ INFER_TB = """
 module verifier_tb;
     reg [63:0] a, b;
     wire signed [31:0] result;
-    dot8 dut(a,b,result);
+    dot8 dut(.a(a), .b(b), .result(result));
     reg [31:0] expected;
     integer f, n, rc;
     initial begin
@@ -116,7 +117,10 @@ def inference_vectors():
         yield row([rng.randrange(-128,128) for _ in range(8)],
                   [rng.randrange(-128,128) for _ in range(8)])
 
-def verify(track, source):
+def verify(track, source, workers=1):
+    # Only the stateless inference contract permits independent shards.
+    if workers not in (1, 2) or (workers != 1 and track != "inference"):
+        raise ValueError("only stateless inference supports two workers")
     vectors = training_vectors() if track=="training" else inference_vectors()
     bench = TRAIN_TB if track=="training" else INFER_TB
     source = Path(source).resolve()
@@ -133,9 +137,34 @@ def verify(track, source):
         compile_run=subprocess.run(["iverilog","-g2012","-s","verifier_tb","-o","sim",str(source),"verifier_tb.sv"],cwd=tmp,capture_output=True,text=True,timeout=60)
         if compile_run.returncode:
             raise RuntimeError("RTL compile failed: "+compile_run.stderr[-2000:])
-        sim=subprocess.run(["vvp","sim"],cwd=tmp,capture_output=True,text=True,timeout=120)
-        if sim.returncode or f"PASS vectors={count}" not in sim.stdout.splitlines():
-            raise RuntimeError("simulation failed: "+(sim.stdout+sim.stderr)[-2000:])
+        def simulate(directory, expected_count):
+            # vvp interprets the compiled image; /tmp stays noexec in CI.
+            timeout = 480 if track == "inference" else 120
+            try:
+                sim=subprocess.run(["vvp",str(tmp/"sim")],cwd=directory,capture_output=True,text=True,timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(f"simulation timeout: {expected_count} vectors, {timeout}s limit") from exc
+            if sim.returncode or f"PASS vectors={expected_count}" not in sim.stdout.splitlines():
+                raise RuntimeError("simulation failed: "+(sim.stdout+sim.stderr)[-2000:])
+            return expected_count
+        if workers == 1:
+            simulate(tmp, count)
+        else:
+            # Keep the original ordered stream/hash; each row is checked exactly once.
+            # No state may be carried across these stateless dot-product test vectors.
+            rows = (tmp/"vectors.txt").read_bytes().splitlines(keepends=True)
+            midpoint = (count+1)//2
+            chunks = (rows[:midpoint], rows[midpoint:])
+            directories = []
+            for i, chunk in enumerate(chunks):
+                shard = tmp/f"shard-{i}"
+                shard.mkdir()
+                (shard/"vectors.txt").write_bytes(b"".join(chunk))
+                directories.append((shard,len(chunk)))
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = [pool.submit(simulate, directory, size) for directory,size in directories]
+                if sum(job.result() for job in jobs) != count:
+                    raise RuntimeError("incomplete functional coverage")
     return {"track":track,"status":"pass","evidence":"deterministic RTL simulation only","vectors":count,
             "seed":SEED,"rtl_sha256":digest,"vectors_sha256":h.hexdigest(),
             "simulator":subprocess.run(["iverilog","-V"],capture_output=True,text=True,timeout=10,check=True).stdout.splitlines()[0]}
@@ -145,13 +174,16 @@ def main():
     p.add_argument("--track",choices=["training","inference","all"],default="all")
     p.add_argument("--trusted-candidate",type=Path,help="Only for an inspected RTL file with matching interface; never run arbitrary PR code on credential-bearing hosts.")
     p.add_argument("--self-test",action="store_true",help="Run intentionally incorrect candidates and require mismatches.")
+    p.add_argument("--workers",type=int,choices=(1,2),default=1,help="Independent stateless inference simulation shards (default: 1).")
     args=p.parse_args()
+    if args.workers != 1 and args.track != "inference":
+        p.error("parallel shards require --track inference")
     if args.trusted_candidate and (args.track=="all" or args.self_test):
         p.error("candidate requires a single track and cannot be used with self-test")
     tracks=RTL if args.track=="all" else [args.track]
     results=[]
     for track in tracks:
-        results.append(verify(track,args.trusted_candidate or RTL[track]))
+        results.append(verify(track,args.trusted_candidate or RTL[track],args.workers))
         if args.self_test:
             with tempfile.TemporaryDirectory() as d:
                 src=RTL[track].read_text()
@@ -160,7 +192,7 @@ def main():
                     raise RuntimeError("mutation target missing")
                 mutant=Path(d)/"mutant.sv"; mutant.write_text(src.replace(needle,replacement,1))
                 try:
-                    verify(track,mutant)
+                    verify(track,mutant,args.workers)
                 except RuntimeError as exc:
                     if "mismatch vector" not in str(exc):
                         raise
