@@ -1,0 +1,26 @@
+name: Dispatch reviewed PR 18 main recheck
+on:
+  push:
+    branches: [ci/dispatch-main-recheck-pr18-59f555b]
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+jobs:
+  dispatch:
+    if: github.repository == 'rtl-ai/silicon-arena' && github.ref == 'refs/heads/ci/dispatch-main-recheck-pr18-59f555b'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch only the reviewed main judge and exact external head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MAIN: 59f555bb199d7119cb0ae7fba6d4f0d93efa1835
+          EXPECTED_HEAD: 07c11cd9a6f6ad7edc06c3c81e8b592a83be67da
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$EXPECTED_MAIN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/18" --jq .head.sha)" = "$EXPECTED_HEAD"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/18" --jq .state)" = open
+          gh workflow run fast-judge.yml --repo "$GITHUB_REPOSITORY" --ref main -f pr_number=18 -f head_sha="$EXPECTED_HEAD"
+          echo "Dispatched the trusted main-branch judge for PR #18. This job never checks out contributor files or merges code."
