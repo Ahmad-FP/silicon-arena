@@ -1,5 +1,5 @@
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends python3 yosys=0.33-5build2 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 yosys=0.33-5build2 iverilog=12.0-2build2 && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 65534:65534
 WORKDIR /tmp

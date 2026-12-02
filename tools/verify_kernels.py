@@ -45,7 +45,7 @@ INFER_TB = """
 module verifier_tb;
     reg [63:0] a, b;
     wire signed [31:0] result;
-    dot8 dut(a,b,result);
+    dot8 dut(.a(a), .b(b), .result(result));
     reg [31:0] expected;
     integer f, n, rc;
     initial begin

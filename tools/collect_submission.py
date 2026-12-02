@@ -41,6 +41,7 @@ def main():
     (a.out/"tools").mkdir()
     (a.out/"inference").mkdir()
     shutil.copyfile("tools/fast_judge.py",a.out/"tools/fast_judge.py")
+    shutil.copyfile("tools/verify_kernels.py",a.out/"tools/verify_kernels.py")
     shutil.copyfile("inference/dot8.sv",a.out/"inference/dot8.sv")
     (a.out/"candidate.sv").write_bytes(git("show",a.head+":"+path))
     print("Prepared exactly one candidate blob; no fork checkout or execution.")
