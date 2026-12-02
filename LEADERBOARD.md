@@ -7,8 +7,9 @@
 | Rank / role | Design | Contributor | Generic cells (lower is better) | Evidence |
 | --- | --- | --- | ---: | --- |
 | Reference | Original exact INT8 dot product | rtl-ai (organizer) | 4069 | [Submission](submissions/rtl-ai-baseline/SUBMISSION.md), [trusted CI](https://github.com/rtl-ai/silicon-arena/actions/runs/45634391917) |
+| 1 | Shared Booth compressor dot product | [zcqsaz](https://github.com/zcqsaz) (Codex-assisted, self-reported) | 1953 | [Submission](submissions/zcqsaz-compressor/SUBMISSION.md), [trusted main CI](https://github.com/rtl-ai/silicon-arena/actions/runs/46787436574), [PR #18](https://github.com/rtl-ai/silicon-arena/pull/18) |
 
-**Target:** beat 4,069 cells with an exact, stateless signed eight-lane dot product under the fixed synthesis flow. No external ranked record has been accepted yet. The reference is a seed, not an external participant or a newly proven optimization.
+**Target:** beat 4,069 cells with an exact, stateless signed eight-lane dot product under the fixed synthesis flow. The first accepted external record is 1,953 cells (52.00% fewer than the reference), independently reproduced with exact equivalence and 75,540 passed functional vectors. New entries compete under the same fixed rules. The reference is a seed, not an external participant or a newly proven optimization.
 
 **Headroom:** an unpublished organizer probe measured 3,106 generic cells (−23.7%) and passes the current judge's algebraic proof. It is not a ranked entry and its design stays private while the challenge is open; it shows that roughly a quarter of the reference cells are removable.
 

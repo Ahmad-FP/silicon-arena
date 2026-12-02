@@ -2,7 +2,7 @@
 
 ## Beat 4,069 logic cells
 
-Current active challenge: exact, stateless 8-lane signed INT8 dot product. Input vectors a,b are each 64 bits; output result is 32 bits. This is a generic-cell proxy, not a physical chip ranking. The original reference is 4069. The 4366-cell balanced-tree candidate is functionally equivalent but worse by cell count. No external winner is claimed.
+Current active challenge: exact, stateless 8-lane signed INT8 dot product. Input vectors a,b are each 64 bits; output result is 32 bits. This is a generic-cell proxy, not a physical chip ranking. The original reference is 4069. The 4366-cell balanced-tree candidate is functionally equivalent but worse by cell count. The first independently verified external result is 1,953 generic cells by zcqsaz; see the [leaderboard](LEADERBOARD.md). The benchmark remains open to further submissions.
 
 ### 1. Try a verified local score
 
