@@ -38,4 +38,4 @@ python3 tools/verify_kernels.py --track inference --workers 2 --trusted-candidat
 
 # Limitations
 
-Only generic logic cell count and exact functional correctness are established. No physical area, timing, power, bandwidth, manufacturing cost, or post-route PPBA result is claimed. The recorded Codex attribution is the submitter's disclosure; no claim is made about the contributor's identity or nationality.
+Only generic logic cell count and exact functional correctness are established. No physical area, timing, power, bandwidth, manufacturing cost, or post-route PPBA result is claimed. The recorded Codex attribution is the submitter's disclosure.
