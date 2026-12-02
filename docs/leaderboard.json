@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "challenge": "inference-002",
+  "baseline": 4069,
+  "records": [
+    {
+      "pr": 18,
+      "author": "zcqsaz",
+      "path": "submissions/zcqsaz-compressor/dot8.sv",
+      "merged_at": "2026-12-02T01:30:31Z",
+      "head_sha": "07c11cd9a6f6ad7edc06c3c81e8b592a83be67da",
+      "merge_sha": "35a9dd7dcab73e0924c7b5125057a9ee3655e605",
+      "model": "OpenAI Codex (self-reported)",
+      "rtl_sha256": "2bad07671f4fd9dabbea345e2fd4dc301d1c4492aa753aa44b818a516b4b7b88",
+      "cells": 1953,
+      "ci_run": 46787436574,
+      "judge_sha": "59f555bb199d7119cb0ae7fba6d4f0d93efa1835",
+      "vectors": 75540,
+      "vectors_sha256": "10fdd1936a39fbfc1006889a8162b5be347cee37caa02ef5c6c587706f7d3b6a",
+      "reference_sha256": "a41f047a8bebbce72cf331b7fcad1d61d4f9e6e6ff6b854a1cbfbd1a274b3ab5",
+      "exact_proof": true,
+      "negative_control": true
+    }
+  ]
+}
