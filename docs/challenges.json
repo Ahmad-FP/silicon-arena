@@ -24,7 +24,9 @@
       "rules": "https://github.com/rtl-ai/silicon-arena/blob/main/research/inference-002.md",
       "quickstart": "https://github.com/rtl-ai/silicon-arena/blob/main/CONTRIBUTING.md",
       "fast_judge_evidence": "https://github.com/rtl-ai/silicon-arena/blob/main/research/evidence/fast-judge-20261126.json",
-      "portable_benchmark": "https://github.com/rtl-ai/silicon-arena/releases/tag/benchmark-v0.1.0"
+      "portable_benchmark": "https://github.com/rtl-ai/silicon-arena/releases/tag/benchmark-v0.1.0",
+      "arena": "https://rtl-ai.github.io/silicon-arena/arena.html",
+      "leaderboard_data": "https://raw.githubusercontent.com/rtl-ai/silicon-arena/main/docs/leaderboard.json"
     },
     {
       "id": "training-001",

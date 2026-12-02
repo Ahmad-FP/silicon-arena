@@ -1,0 +1,103 @@
+name: Verified arena board
+on:
+  pull_request:
+    paths:
+      - 'tools/update_leaderboard.py'
+      - 'tests/test_leaderboard.py'
+      - 'docs/arena*'
+      - 'docs/leaderboard.json'
+      - 'LEADERBOARD.md'
+      - '.github/workflows/arena-board.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'submissions/**'
+      - 'tools/update_leaderboard.py'
+      - 'docs/leaderboard.json'
+      - '.github/workflows/arena-board.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '27 4 * * *'
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: arena-board-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_leaderboard.py -v
+      - run: python3 tools/update_leaderboard.py check
+      - run: node --check docs/arena.js
+  replay:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Replay historical PR 18 through new isolated judge (no publishing)
+        run: python3 tools/update_leaderboard.py replay
+  verify:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      source: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Identify merged PRs (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/update_leaderboard.py plan "$RUNNER_TEMP/arena-plan.json"
+      - name: Independently recheck merged RTL (isolated, no token)
+        run: python3 tools/update_leaderboard.py score "$RUNNER_TEMP/arena-plan.json" "$RUNNER_TEMP/arena-board-result.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arena-board-result
+          path: ${{ runner.temp }}/arena-board-result.json
+          retention-days: 30
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.verify.outputs.source }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: arena-board-result
+          path: ${{ runner.temp }}/arena-publish
+      - name: Validate and publish only generated ranking data
+        run: |
+          set -euo pipefail
+          python3 tools/update_leaderboard.py render "$RUNNER_TEMP/arena-publish/arena-board-result.json"
+          python3 tools/update_leaderboard.py check
+          git add docs/leaderboard.json LEADERBOARD.md
+          if git diff --cached --quiet; then echo "No new verified records"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore(arena): publish independently verified merged results'
+          git push origin HEAD:refs/heads/main
