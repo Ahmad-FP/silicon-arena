@@ -95,7 +95,7 @@ class Loop(unittest.TestCase):
         with mock.patch.object(byo_run, "judge", return_value=PROVED) as judge:
             self.assertEqual(byo_run.run(args(attempts=2, compact_rtl=True), model), 0)
         judge.assert_called_once()
-        self.assertIn("Use generate loops", prompts[0])
+        self.assertIn("procedural loop", prompts[0])
         self.assertTrue(prompts[1].startswith(prompts[0]))
         self.assertNotIn(partial, prompts[1])
 

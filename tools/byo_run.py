@@ -59,18 +59,12 @@ Reply with exactly one ```systemverilog code block containing the complete modul
 """
 ASCII_RTL_INSTRUCTION = "\nUse only ASCII characters in the SystemVerilog block. Omit all comments.\n"
 COMPACT_RTL_INSTRUCTION = """
-Keep the full module under 80 lines, including endmodule. Use generate loops
-for repeated lanes or partial products. Do not spell out repetitive wiring.
-Do not return the reference unchanged. One compact approach uses signed
-16-bit lane products and a balanced signed reduction with one extra bit
-per level (17, 18, then 19 bits). A packed part-select is unsigned in
-SystemVerilog. Cast each 8-bit lane with $signed before multiplying,
-or first assign it to a signed 8-bit wire. Keep each addition full-width
-and signed. Declare the operand and product wires inside the named generate
-block so each lane has its own wires. Only the indexed product array lives
-outside that block. Give each intermediate exactly one driver.
-Drive result once, from the sign-extended final sum. Do not read result
-as an input to any expression.
+Keep the full module under 80 lines, including endmodule. Do not return
+the reference unchanged. Use a single combinational always block with a
+procedural loop over the eight lanes. Initialize a signed 19-bit accumulator
+before the loop and add each signed 16-bit product exactly once. Assign the
+packed part-selects to signed 8-bit operands before multiplying. Assign
+result once after the loop by sign-extending the accumulator to 32 bits.
 Start with the code fence and finish with endmodule and the closing fence.
 """
 
