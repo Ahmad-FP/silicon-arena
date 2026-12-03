@@ -66,7 +66,9 @@ Do not return the reference unchanged. One compact approach uses signed
 per level (17, 18, then 19 bits). A packed part-select is unsigned in
 SystemVerilog. Cast each 8-bit lane with $signed before multiplying,
 or first assign it to a signed 8-bit wire. Keep each addition full-width
-and signed. Give each intermediate exactly one driver.
+and signed. Declare the operand and product wires inside the named generate
+block so each lane has its own wires. Only the indexed product array lives
+outside that block. Give each intermediate exactly one driver.
 Drive result once, from the sign-extended final sum. Do not read result
 as an input to any expression.
 Start with the code fence and finish with endmodule and the closing fence.
