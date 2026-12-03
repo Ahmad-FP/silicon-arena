@@ -74,11 +74,12 @@ jobs:
           attempts="${INPUT_ATTEMPTS:-3}"
           [[ "$attempts" =~ ^([1-9]|10)$ ]] || { echo "attempts must be 1-10"; exit 1; }
           if [ "$PROVIDER" = openrouter ]; then slug="${model%:free}"; else slug="cf-${model#@cf/}"; fi
-          slug=$(echo "$slug" | tr '/.:@' '----' | cut -c1-50)
+          # Leave room for the run ID within the harness's 80-character handle limit.
+          slug=$(echo "$slug" | tr '/.:@' '----' | cut -c1-42)
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "model=$model" >> "$GITHUB_OUTPUT"
           echo "attempts=$attempts" >> "$GITHUB_OUTPUT"
-          echo "handle=rtl-ai-seed-$slug-$(date -u +%Y%m%d)-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          echo "handle=rtl-ai-seed-$slug-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - if: steps.pick.outputs.skip == 'false'
         uses: actions/checkout@v4
         with:
@@ -123,6 +124,8 @@ jobs:
             harness+=(--ascii-rtl)
             adapter+=(--stream --max-tokens 8192)
             if [ "$MODEL" = @cf/zai-org/glm-4.7-flash ]; then
+              # Both prior GLM answers ended inside unrolled wiring.
+              harness+=(--compact-rtl)
               adapter+=(--cloudflare-glm-no-thinking)
             fi
           fi
