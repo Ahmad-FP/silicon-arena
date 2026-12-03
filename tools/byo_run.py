@@ -63,7 +63,10 @@ Keep the full module under 80 lines, including endmodule. Use generate loops
 for repeated lanes or partial products. Do not spell out repetitive wiring.
 Do not return the reference unchanged. One compact approach uses signed
 16-bit lane products and a balanced signed reduction with one extra bit
-per level (17, 18, then 19 bits). Give each intermediate exactly one driver.
+per level (17, 18, then 19 bits). A packed part-select is unsigned in
+SystemVerilog. Cast each 8-bit lane with $signed before multiplying,
+or first assign it to a signed 8-bit wire. Keep each addition full-width
+and signed. Give each intermediate exactly one driver.
 Drive result once, from the sign-extended final sum. Do not read result
 as an input to any expression.
 Start with the code fence and finish with endmodule and the closing fence.
