@@ -43,7 +43,8 @@ def read_stream(r, start=None, clock=time.monotonic):
     number of events and when the first and last came, and characters per
     delta field (content, reasoning_content, ...)."""
     start = clock() if start is None else start
-    parts, chars, events, first, last, finished = [], {}, 0, 0, 0, False
+    parts, chars, events, first, last = [], {}, 0, 0, 0
+    finish_reason = None
 
     def stopped(how):
         got = "events: %d" % events
@@ -59,7 +60,7 @@ def read_stream(r, start=None, clock=time.monotonic):
                 continue  # blank separators and ": keep-alive" comments
             data = line[5:].strip()
             if data == "[DONE]":
-                finished = True
+                finish_reason = finish_reason or "[DONE]"
                 break
             last = clock() - start
             first = first if events else last
@@ -73,12 +74,15 @@ def read_stream(r, start=None, clock=time.monotonic):
                     if k != "role" and isinstance(v, str):
                         chars[k] = chars.get(k, 0) + len(v)
                 parts.append(delta.get("content") or "")
-                finished = finished or bool(c.get("finish_reason"))
+                finish_reason = c.get("finish_reason") or finish_reason
     except (OSError, http.client.HTTPException) as e:
         raise stopped("broke (%s: %s)" % (type(e).__name__, e)) from e
-    if not finished:
+    if finish_reason is None:
         raise stopped("ended without a finish_reason or [DONE]")
-    return {"choices": [{"message": {"content": "".join(parts)}}]}
+    content = "".join(parts)
+    if not content.strip():
+        raise stopped("finished with no answer content (finish_reason=%s)" % finish_reason)
+    return {"choices": [{"message": {"content": content}}]}
 
 
 def post(req, timeout, retries, sleep=time.sleep, stream=False):
@@ -106,11 +110,15 @@ def main(argv=None):
     p.add_argument("--model", required=True)
     p.add_argument("--key-env", help="environment variable holding the API key (optional)")
     p.add_argument("--max-tokens", type=int, default=16384)
+    p.add_argument("--cloudflare-glm-no-thinking", action="store_true",
+                   help="use Cloudflare GLM 4.7 Flash's completion budget and disable thinking")
     p.add_argument("--temperature", type=float, default=0.6)
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--retries", type=int, default=4, help="retries on HTTP 408/429/5xx with backoff")
     p.add_argument("--stream", action="store_true", help="request and read the reply as server-sent events")
     a = p.parse_args(argv)
+    if a.cloudflare_glm_no_thinking and a.model != "@cf/zai-org/glm-4.7-flash":
+        p.error("--cloudflare-glm-no-thinking requires @cf/zai-org/glm-4.7-flash")
     headers = {"Content-Type": "application/json"}
     if a.key_env:
         key = os.environ.get(a.key_env)
@@ -118,7 +126,12 @@ def main(argv=None):
             p.error("environment variable %s is not set" % a.key_env)
         headers["Authorization"] = "Bearer " + key
     body = {"model": a.model, "messages": [{"role": "user", "content": sys.stdin.read()}],
-            "max_tokens": a.max_tokens, "temperature": a.temperature}
+            "temperature": a.temperature}
+    if a.cloudflare_glm_no_thinking:
+        body["max_completion_tokens"] = a.max_tokens
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    else:
+        body["max_tokens"] = a.max_tokens
     if a.stream:
         body["stream"] = True
     req = urllib.request.Request(a.base_url.rstrip("/") + "/chat/completions",
