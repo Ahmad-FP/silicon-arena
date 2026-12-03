@@ -61,9 +61,11 @@ ASCII_RTL_INSTRUCTION = "\nUse only ASCII characters in the SystemVerilog block.
 COMPACT_RTL_INSTRUCTION = """
 Keep the full module under 80 lines, including endmodule. Use generate loops
 for repeated lanes or partial products. Do not spell out repetitive wiring.
-Favor a compact width-conscious design you can finish. One useful approach
-uses signed 16-bit lane products and a balanced signed reduction with one
-extra bit per level (17, 18, then 19 bits), sign-extended to 32 bits.
+Do not return the reference unchanged. One compact approach uses signed
+16-bit lane products and a balanced signed reduction with one extra bit
+per level (17, 18, then 19 bits). Give each intermediate exactly one driver.
+Drive result once, from the sign-extended final sum. Do not read result
+as an input to any expression.
 Start with the code fence and finish with endmodule and the closing fence.
 """
 
