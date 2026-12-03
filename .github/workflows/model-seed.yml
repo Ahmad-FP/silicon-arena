@@ -123,6 +123,8 @@ jobs:
             harness+=(--ascii-rtl)
             adapter+=(--stream --max-tokens 8192)
             if [ "$MODEL" = @cf/zai-org/glm-4.7-flash ]; then
+              # Both prior GLM answers ended inside unrolled wiring.
+              harness+=(--compact-rtl)
               adapter+=(--cloudflare-glm-no-thinking)
             fi
           fi

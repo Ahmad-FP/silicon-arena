@@ -16,7 +16,7 @@ PROVED = {"status": "proved", "proof": "algebraic rewriting ...", "generic_cells
 
 def args(**kw):
     base = dict(handle="t-fake-1", label="fake model", author=None, attempts=3, model_timeout=5,
-                engine="wasm", proof_timeout=10, model_cmd=["fake"])
+                engine="wasm", proof_timeout=10, model_cmd=["fake"], compact_rtl=False)
     base.update(kw)
     return mock.Mock(**base)
 
@@ -31,6 +31,9 @@ class Extract(unittest.TestCase):
 
     def test_none(self):
         self.assertIsNone(byo_run.extract_rtl("I cannot do that."))
+
+    def test_rejects_fenced_module_missing_endmodule(self):
+        self.assertIsNone(byo_run.extract_rtl("```systemverilog\nmodule dot8;\n```"))
 
 
 class Prompt(unittest.TestCase):
@@ -80,6 +83,21 @@ class Loop(unittest.TestCase):
         with mock.patch.object(byo_run, "judge", lambda *a: {"status": "rejected", "reason": "x"}):
             self.assertEqual(byo_run.run(args(attempts=2), lambda *a: GOOD), 1)
         self.assertFalse((self.tmp / "submissions/t-fake-1").exists())
+
+    def test_compact_retry_starts_fresh_after_incomplete_output(self):
+        prompts = []
+        partial = "```systemverilog\nmodule dot8; wire unfinished ="
+
+        def model(cmd, prompt, timeout):
+            prompts.append(prompt)
+            return partial if len(prompts) == 1 else GOOD
+
+        with mock.patch.object(byo_run, "judge", return_value=PROVED) as judge:
+            self.assertEqual(byo_run.run(args(attempts=2, compact_rtl=True), model), 0)
+        judge.assert_called_once()
+        self.assertIn("Use generate loops", prompts[0])
+        self.assertTrue(prompts[1].startswith(prompts[0]))
+        self.assertNotIn(partial, prompts[1])
 
     def test_model_error_stops(self):
         def model(*a):

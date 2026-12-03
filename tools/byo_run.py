@@ -58,23 +58,35 @@ Reference design:
 Reply with exactly one ```systemverilog code block containing the complete module.
 """
 ASCII_RTL_INSTRUCTION = "\nUse only ASCII characters in the SystemVerilog block. Omit all comments.\n"
+COMPACT_RTL_INSTRUCTION = """
+Keep the full module under 80 lines, including endmodule. Use generate loops
+for repeated lanes or partial products. Do not spell out repetitive wiring.
+Favor a compact width-conscious design you can finish. One useful approach
+uses signed 16-bit lane products and a balanced signed reduction with one
+extra bit per level (17, 18, then 19 bits), sign-extended to 32 bits.
+Start with the code fence and finish with endmodule and the closing fence.
+"""
 
 
 def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def base_prompt(ascii_rtl=False):
+def base_prompt(ascii_rtl=False, compact_rtl=False):
     reference = fast_judge.REF.read_text().strip()
     prompt = PROMPT.format(baseline=fast_judge.BASELINE, reference=reference)
-    return prompt + ASCII_RTL_INSTRUCTION if ascii_rtl else prompt
+    if ascii_rtl:
+        prompt += ASCII_RTL_INSTRUCTION
+    if compact_rtl:
+        prompt += COMPACT_RTL_INSTRUCTION
+    return prompt
 
 
 def extract_rtl(answer):
     """Return the last fenced code block that defines dot8, else the bare module text."""
     blocks = re.findall(r"```[A-Za-z]*[ \t]*\n(.*?)```", answer, re.S)
     for block in reversed(blocks):
-        if re.search(r"\bmodule\s+dot8\b", block):
+        if re.search(r"\bmodule\s+dot8\b.*?\bendmodule\b", block, re.S):
             return block.strip() + "\n"
     m = re.search(r"\bmodule\s+dot8\b.*?\bendmodule\b", answer, re.S)
     return m.group(0) + "\n" if m else None
@@ -156,7 +168,7 @@ def run(args, model=call_model):
         raise SystemExit("submissions/%s already exists; pick a new --handle" % args.handle)
     workdir = ROOT / ".arena" / "byo" / args.handle
     workdir.mkdir(parents=True, exist_ok=True)
-    prompt = base_prompt(args.ascii_rtl)
+    prompt = base_prompt(args.ascii_rtl, args.compact_rtl)
     prompt_hash = sha256(prompt)
     conversation, log, best, best_rtl = prompt, [], None, None
     for attempt in range(1, args.attempts + 1):
@@ -176,7 +188,10 @@ def run(args, model=call_model):
         print(json.dumps(log[-1]))
         if result["status"] == "proved" and (best is None or result["generic_cells"] < best["generic_cells"]):
             best, best_rtl = result, rtl
-        conversation += "\n\n--- Your previous answer ---\n" + answer + "\n\n--- Judge ---\n" + feedback(attempt, result, best)
+        if args.compact_rtl and not rtl:
+            conversation = prompt + "\n\nYour previous answer had no complete dot8 module. Rewrite it from scratch using compact RTL."
+        else:
+            conversation += "\n\n--- Your previous answer ---\n" + answer + "\n\n--- Judge ---\n" + feedback(attempt, result, best)
     (workdir / "log.json").write_text(json.dumps({"harness": HARNESS_VERSION, "label": args.label,
                                                   "prompt_sha256": prompt_hash, "attempts": log}, indent=2))
     if not best:
@@ -204,10 +219,12 @@ def main(argv=None):
     p.add_argument("--print-prompt", action="store_true", help="print the fixed prompt and exit")
     p.add_argument("--ascii-rtl", action="store_true",
                    help="reinforce ASCII-only output by asking the model to omit RTL comments")
+    p.add_argument("--compact-rtl", action="store_true",
+                   help="encourage loops and compact RTL to fit a model's response budget")
     p.add_argument("model_cmd", nargs="*", help="model command after --, reads stdin, prints answer")
     args = p.parse_args(argv)
     if args.print_prompt:
-        print(base_prompt(args.ascii_rtl))
+        print(base_prompt(args.ascii_rtl, args.compact_rtl))
         return 0
     if not args.handle or not args.label:
         p.error("--handle and --label are required")
