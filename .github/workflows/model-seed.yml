@@ -103,7 +103,7 @@ jobs:
           set -uo pipefail
           if [ "$PROVIDER" = openrouter ]; then
             [ -n "$OPENROUTER_API_KEY" ] || { echo "::error::repository secret OPENROUTER_API_KEY is not set"; exit 1; }
-            base=https://openrouter.ai/api/v1; key=OPENROUTER_API_KEY; via="OpenRouter free tier"; stream=""
+            base=https://openrouter.ai/api/v1; key=OPENROUTER_API_KEY; via="OpenRouter free tier"; extra=""
           else
             if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
               echo "::warning::CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN not set; skipping the Cloudflare leg"; exit 0
@@ -111,15 +111,18 @@ jobs:
             base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/ai/v1"
             key=CLOUDFLARE_API_TOKEN; via="Cloudflare Workers AI free allocation"
             # Non-streamed Workers AI calls kept ending in HTTP 408, retries included
-            # (runs 46326394891, 46426158601), so read the reply as a stream.
-            stream=--stream
+            # (runs 46326394891, 46426158601), so read the reply as a stream. A streamed
+            # qwen3.8-27b reply was then closed after about 300 s without a finish_reason
+            # (run 46554842724), so also cap replies below oai_chat.py's default of 16384
+            # tokens. 8192 is an estimate; a cut stream's error line reports what arrived.
+            extra="--stream --max-tokens 8192"
           fi
           # The default shell is `bash -e`: capture the exit code with `||` or a
           # rejected run (exit 1, "No proved design") ends the step before the summary.
           rc=0
           python tools/byo_run.py --handle "$HANDLE" --author rtl-ai --attempts "$ATTEMPTS" --model-timeout 1200 \
             --label "$MODEL via $via (scheduled organizer seed run)" -- \
-            python tools/oai_chat.py --base-url "$base" --model "$MODEL" --key-env "$key" --timeout 900 $stream || rc=$?
+            python tools/oai_chat.py --base-url "$base" --model "$MODEL" --key-env "$key" --timeout 900 $extra || rc=$?
           {
             echo "## $MODEL ($PROVIDER)"
             echo '```json'; cat ".arena/byo/$HANDLE/log.json"; echo '```'
