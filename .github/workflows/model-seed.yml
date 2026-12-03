@@ -103,31 +103,38 @@ jobs:
           set -uo pipefail
           if [ "$PROVIDER" = openrouter ]; then
             [ -n "$OPENROUTER_API_KEY" ] || { echo "::error::repository secret OPENROUTER_API_KEY is not set"; exit 1; }
-            base=https://openrouter.ai/api/v1; key=OPENROUTER_API_KEY; via="OpenRouter free tier"; extra=""
+            base=https://openrouter.ai/api/v1; key=OPENROUTER_API_KEY; via="OpenRouter free tier"
           else
             if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
               echo "::warning::CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN not set; skipping the Cloudflare leg"; exit 0
             fi
             base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/ai/v1"
             key=CLOUDFLARE_API_TOKEN; via="Cloudflare Workers AI free allocation"
+          fi
+          harness=(tools/byo_run.py --handle "$HANDLE" --author rtl-ai --attempts "$ATTEMPTS"
+                   --model-timeout 1200 --label "$MODEL via $via (scheduled organizer seed run)")
+          adapter=(tools/oai_chat.py --base-url "$base" --model "$MODEL" --key-env "$key" --timeout 900)
+          if [ "$PROVIDER" = cloudflare ]; then
             # Non-streamed Workers AI calls kept ending in HTTP 408, retries included
             # (runs 46326394891, 46426158601), so read the reply as a stream. A streamed
             # qwen3.8-27b reply was then closed after about 300 s without a finish_reason
             # (run 46554842724), so also cap replies below oai_chat.py's default of 16384
             # tokens. 8192 is an estimate; a cut stream's error line reports what arrived.
-            extra="--stream --max-tokens 8192"
+            harness+=(--ascii-rtl)
+            adapter+=(--stream --max-tokens 8192)
+            if [ "$MODEL" = @cf/zai-org/glm-4.7-flash ]; then
+              adapter+=(--cloudflare-glm-no-thinking)
+            fi
           fi
           # The default shell is `bash -e`: capture the exit code with `||` or a
           # rejected run (exit 1, "No proved design") ends the step before the summary.
           rc=0
-          python tools/byo_run.py --handle "$HANDLE" --author rtl-ai --attempts "$ATTEMPTS" --model-timeout 1200 \
-            --label "$MODEL via $via (scheduled organizer seed run)" -- \
-            python tools/oai_chat.py --base-url "$base" --model "$MODEL" --key-env "$key" --timeout 900 $extra || rc=$?
+          python "${harness[@]}" -- python "${adapter[@]}" || rc=$?
           {
             echo "## $MODEL ($PROVIDER)"
             echo '```json'; cat ".arena/byo/$HANDLE/log.json"; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          if grep -q model_error ".arena/byo/$HANDLE/log.json"; then echo "::error::model call failed (rate limit, outage or bad key)"; exit 1; fi
+          if grep -q model_error ".arena/byo/$HANDLE/log.json"; then echo "::error::model call failed; see harness log"; exit 1; fi
           [ $rc -le 1 ] || exit $rc
       - if: always() && steps.pick.outputs.skip == 'false'
         uses: actions/upload-artifact@v4

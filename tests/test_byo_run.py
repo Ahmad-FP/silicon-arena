@@ -40,6 +40,13 @@ class Prompt(unittest.TestCase):
         self.assertIn(str(byo_run.fast_judge.BASELINE), p)
         self.assertEqual(byo_run.sha256(p), byo_run.sha256(byo_run.base_prompt()))
 
+    def test_ascii_prompt_has_distinct_hash_and_forbids_comments(self):
+        default = byo_run.base_prompt()
+        ascii_prompt = byo_run.base_prompt(ascii_rtl=True)
+        self.assertTrue(ascii_prompt.startswith(default))
+        self.assertIn("Omit all comments", ascii_prompt)
+        self.assertNotEqual(byo_run.sha256(default), byo_run.sha256(ascii_prompt))
+
 
 class Loop(unittest.TestCase):
     def setUp(self):
@@ -181,6 +188,26 @@ class OaiChat(unittest.TestCase):
                        ['data: {"errors":[{"code":3007,"message":"AiError: Request timeout"}]}']):
             with self.subTest(events=events), self.assertRaises(RuntimeError):
                 oai_chat.read_stream(io.BytesIO("\n".join(events).encode()))
+
+    def test_reasoning_only_glm_response_reports_finish_reason(self):
+        import io
+        import json
+        import oai_chat
+        payload = io.BytesIO(
+            b'data: {"choices":[{"delta":{"reasoning_content":"thinking"},"finish_reason":"length"}]}\n'
+            b'data: [DONE]\n'
+        )
+        with mock.patch.object(oai_chat.urllib.request, "urlopen", return_value=payload) as request, \
+                mock.patch("sys.stdin", io.StringIO("PROMPT")), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            rc = oai_chat.main(["--base-url", "http://x/v1", "--model", "@cf/zai-org/glm-4.7-flash",
+                                "--stream", "--max-tokens", "8192", "--cloudflare-glm-no-thinking"])
+        body = json.loads(request.call_args.args[0].data)
+        self.assertEqual(body["max_completion_tokens"], 8192)
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertNotIn("max_tokens", body)
+        self.assertEqual(rc, 1)
+        self.assertIn("no answer content (finish_reason=length)", err.getvalue())
+        self.assertIn("reasoning_content=8", err.getvalue())
 
     def test_stream_cut_reports_what_arrived(self):
         import io

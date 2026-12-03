@@ -57,15 +57,17 @@ Reference design:
 
 Reply with exactly one ```systemverilog code block containing the complete module.
 """
+ASCII_RTL_INSTRUCTION = "\nUse only ASCII characters in the SystemVerilog block. Omit all comments.\n"
 
 
 def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def base_prompt():
+def base_prompt(ascii_rtl=False):
     reference = fast_judge.REF.read_text().strip()
-    return PROMPT.format(baseline=fast_judge.BASELINE, reference=reference)
+    prompt = PROMPT.format(baseline=fast_judge.BASELINE, reference=reference)
+    return prompt + ASCII_RTL_INSTRUCTION if ascii_rtl else prompt
 
 
 def extract_rtl(answer):
@@ -154,7 +156,7 @@ def run(args, model=call_model):
         raise SystemExit("submissions/%s already exists; pick a new --handle" % args.handle)
     workdir = ROOT / ".arena" / "byo" / args.handle
     workdir.mkdir(parents=True, exist_ok=True)
-    prompt = base_prompt()
+    prompt = base_prompt(args.ascii_rtl)
     prompt_hash = sha256(prompt)
     conversation, log, best, best_rtl = prompt, [], None, None
     for attempt in range(1, args.attempts + 1):
@@ -200,10 +202,12 @@ def main(argv=None):
     p.add_argument("--engine", choices=("auto", "native", "wasm"), default="wasm")
     p.add_argument("--proof-timeout", type=int, default=120, choices=range(1, 121), metavar="1..120")
     p.add_argument("--print-prompt", action="store_true", help="print the fixed prompt and exit")
+    p.add_argument("--ascii-rtl", action="store_true",
+                   help="reinforce ASCII-only output by asking the model to omit RTL comments")
     p.add_argument("model_cmd", nargs="*", help="model command after --, reads stdin, prints answer")
     args = p.parse_args(argv)
     if args.print_prompt:
-        print(base_prompt())
+        print(base_prompt(args.ascii_rtl))
         return 0
     if not args.handle or not args.label:
         p.error("--handle and --label are required")
